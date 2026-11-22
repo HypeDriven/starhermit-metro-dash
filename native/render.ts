@@ -530,6 +530,7 @@ export function applyLook(next: Look): void {
   // fx.js: three r160 UnrealBloomPass(0.45, 0.45, 0.92), drawn by the r160 bloom model at the page's strength.
   renderer.bloom = next.bloom === null ? null : { model: "r160", strength: 0.45, radius: 0.45, threshold: 0.92, resolution: next.bloom };
   renderer.antialias = next.antialias;
+  renderer.motionBlur = next.bloom !== null ? { intensity: 0.25, samples: 8, maxPixels: 16, targetFps: 60, camera: false } : null;
   if (!next.grade) renderer.grade = null;
   shadowsFor = null;
   applyShadows();
