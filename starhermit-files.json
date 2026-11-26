@@ -52,7 +52,7 @@
     "native/screens.ts": {"sha256": "c8b243f0ded49c3183a1cb8fd395c1233cb135e009c0d74806b3fa92b08dd742", "size": 37907},
     "native/shim.ts": {"sha256": "6e5568ba41257d43aa2bc2269949e604e708dbfb8c1a74ed84fa0253b1b67871", "size": 467},
     "native/style.ts": {"sha256": "2784f32945cb4e8408091ba1539130764e4e250fcc4c3b3668104d72b99f76f5", "size": 2508},
-    "publication.json": {"sha256": "6d1b0b34e52f0255781bba94bc2acc6513eb64c44584db062f714f3e89d303bf", "size": 4301},
+    "publication.json": {"sha256": "85600b1c49e3cd473d2af42b4f6600d13a6e0b1b0e48bfe5ce2319d930cef2ee", "size": 4300},
     "score-script.js": {"sha256": "762eda4323fbe38bb29abf1117ec1d637253e288024f9aa8fcb5735b81ef2902", "size": 2488},
     "sfx/achievement.opus": {"sha256": "812b78928cbdbd9576825cf7b4e3aad2a78eec2a667b5f4fea597ee244f2b27f", "size": 31255},
     "sfx/countdown-beep.opus": {"sha256": "5cc6d31733bbb42e4acf2cb87138892524fd5dd55ab3ba4aabd4e24bc18d08bf", "size": 11815},
