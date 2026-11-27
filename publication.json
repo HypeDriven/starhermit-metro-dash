@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:04.41491+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-26T21:26:06.991336+00:00",
+    "coverArtUpdatedAt": "2026-11-27T17:07:05.194041+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-26T21:26:06.981523+00:00",
+      "deployedAt": "2026-11-27T17:07:05.184132+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.51.0",
+      "engineVersion": "1.53.0",
       "deployWarning": null
     },
     "description": "Dodge traffic, jump obstacles, and slide through hazards across three lanes of a neon transit route.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-26T21:26:07.280Z",
-  "sourceCommit": "60918be09b23b0b5894f9a1199c186f8145b1ca1",
-  "bytesReceived": 2601192,
-  "archiveSha256": "1bf1fc8706ca04e9120dad4c8e94b2a1d1a73fd909811c02c12019768b3cb2f5",
+  "publishedAt": "2026-11-27T17:07:05.361Z",
+  "sourceCommit": "a7a673970292f10906c81e4474657da6c8e13928",
+  "bytesReceived": 2601201,
+  "archiveSha256": "687883637b9a6739095d71e3a9abb3996f1b5965c0253403f72d549eb3a259f3",
   "indexSha256": "1d8002acfa048f13a2ec19ea34400e9bc107934ad8bd7409bb1ce899f3fdc9c2",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 2601192,
+    "bytesReceived": 2601201,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.51.0",
+    "engineVersion": "1.53.0",
     "deployWarning": null
   },
   "liveVerification": {
