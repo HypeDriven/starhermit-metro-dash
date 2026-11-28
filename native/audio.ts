@@ -36,7 +36,6 @@ export function loadSfx(): void {
   for (const name of new Set(Object.values(SFX_BY_EVENT))) {
     loadClip(`sfx/${name}.opus`).then((c) => { clips.set(name, c); }, (e: unknown) => console.warn(`sfx ${name}: ${String(e)}`));
   }
-  renderLoops().catch((e: unknown) => console.warn(`audio: ${String(e)}`));
 }
 
 /** audio.js event(type): the event's authored clip. */
@@ -161,7 +160,17 @@ function levels(): Record<Layer, number> {
 }
 
 /** Each frame, once the mixer runs: the loops, then their levels. */
+let __bedsStarted = false;
+function startBeds(): void {
+  if (__bedsStarted) return;
+  __bedsStarted = true;
+  void (async () => {
+    renderLoops().catch((e: unknown) => console.warn(`audio: ${String(e)}`));
+  })();
+}
+
 export function update(): void {
+  startBeds();
   if (context.state !== "running" || !ambClip || !music) return;
   if (!ambVoice) {
     try { ambVoice = playClip(ambClip, { bus: "music", gain: 0, loop: true }); } catch { ambVoice = null; }
