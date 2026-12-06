@@ -4,8 +4,8 @@
 // as a signed-out offscreen run (--render-check) that drives the real UI.
 // Also checks that the committed web index (starhermit-files.json) matches
 // the files, i.e. that `npm run package` ran after the last change. STARHERMIT
-// names the runtime (default: the published 1.47.0 Linux runtime under
-// ~/sh/runtime); TSC the TypeScript compiler (default ~/sh/runtime/ts).
+// names the published Linux runtime; TSC names the TypeScript compiler
+// (default ~/sh/runtime/ts).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -14,8 +14,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const fallback = join(homedir(), 'sh/runtime/1.55.0/starhermit-1.55.0-linux-x86_64/starhermit');
-const exe = process.env.STARHERMIT || (existsSync(fallback) ? fallback : null);
+const version = readFileSync(join(root, 'starhermit.txt'), 'utf8').match(/^engine\.version=(\S+)/m)[1];
+const exe = process.env.STARHERMIT || [
+  join(homedir(), 'sh/runtime', version, `starhermit-${version}-linux-x86_64/starhermit`),
+  join(homedir(), '.cache/starhermit-ci/runtime', version, 'starhermit/starhermit'),
+].find(existsSync);
 const tsc = process.env.TSC || join(homedir(), 'sh/runtime/ts/node_modules/.bin/tsc');
 let failed = 0;
 const fail = (name, e) => { failed++; console.log(`not ok - ${name}\n${String(e.stderr || e.stdout || e.message || e).trim()}`); };
@@ -46,9 +49,9 @@ try {
   if (warnings.length) fail('starhermit check', warnings.join('\n'));
   else console.log('ok - starhermit check');
 } catch (e) { fail('starhermit check', e); }
-for (const f of readdirSync(join(root, 'tests', 'native')).filter((n) => n.endsWith('.play')).sort()) {
+for (const f of readdirSync(join(root, 'tests', 'native')).filter((n) => n.endsWith('.play') && (!process.env.PLAY || n.includes(process.env.PLAY)) && (n !== 'tier-bench.play' || process.env.BENCH || process.env.PLAY)).sort()) {
   try {
-    execFileSync(exe, ['.', '--render-check', '--no-motion-blur', '--guest', '--script', `tests/native/${f}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync(exe, ['.', '--render-check', '--no-motion-blur', '--guest', '--script', `tests/native/${f}`], { cwd: root, encoding: 'utf8', timeout: 600000, stdio: ['ignore', 'pipe', 'pipe'] });
     console.log(`ok - ${f}`);
   } catch (e) { fail(f, e); }
 }

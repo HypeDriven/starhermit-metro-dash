@@ -2,7 +2,7 @@
 // typed here with the shapes this client reads: the deterministic rules
 // (js/rules.js: state, legality, the 30 Hz step, collisions, scoring, hashing,
 // replay envelopes and their check), the versioned content (js/content.js:
-// the five themes, five lessons, 40 Journey stages, six challenges, the Daily,
+// the five themes, five lessons, 40 Journey stages, the challenges, the Daily,
 // Practice, achievements and the reference bot), the session with its
 // command queue, replay log, snapshots and checkpoints (js/session.js), the
 // local stores' helpers (js/storage.js: achievement unlocks and the local runs
@@ -14,20 +14,36 @@ import * as StorageJs from "../js/storage.js";
 import * as SaveJs from "../js/save.js";
 
 export type Action = "left" | "right" | "jump" | "slide" | "wait";
-export interface Obstacle { id: number; z: number; lane: number; kind: "barrier" | "sign" | "block"; passed: boolean }
-export interface Coin { id: number; z: number; lane: number; high: boolean; taken: boolean }
+export interface Obstacle { id: number; z: number; lane: number; kind: "barrier" | "sign" | "block" | "train"; passed: boolean; depth?: number }
+export interface Coin { id: number; z: number; lane: number; high: boolean; taken: boolean; rider?: { path: number[]; period: number } }
 export interface Goal { type: "distance" | "coins" | "actions"; value: number; action?: string }
 export interface Config {
   goal: Goal | null; speedScale: number; allowedActions: Action[]; movesLimit: number | null; noFullBlocks: boolean; script: unknown[] | null;
+  boardAt?: number;
+  inspectorChase?: boolean;
+  magnetAt?: number;
+  magnetSpan?: number;
+  zones?: { from: number; to: number; verb: "jump" | "slide"; name?: string }[];
+  boss?: { endZ: number; bonus: number };
+  patternMix?: Record<string, number>;
+  courier?: string;
+  jumpTicks?: number;
+  slideTicks?: number;
 }
 export interface State {
   version: number; seed: number; tick: number; distance: number; lane: number; jumpTicksLeft: number; slideTicksLeft: number;
-  obstacles: Obstacle[]; coins: Coin[]; score: { distance: number; dodge: number; collect: number };
+  obstacles: Obstacle[]; coins: Coin[]; score: { distance: number; dodge: number; collect: number; bonus?: number };
   stats: { jumps: number; slides: number; laneChanges: number; invalidActions: number; coins: number } & Record<string, number>;
   movesLeft: number | null; status: "active" | "over"; reason: "crash" | "goal" | "moves" | "quit" | null;
   crashedInto: { kind: string; lane: number } | null; config: Config;
+  board?: "charging" | "ready" | "spent";
+  inspectorGap?: number;
+  magnet?: "charging" | "active" | "spent";
+  rideId?: number | null;
+  zoneGrace?: number;
 }
-export interface RulesEvent { type: string; kind?: string; lane?: number; reason?: string; action?: string }
+export interface RulesEvent { type: string; kind?: string; lane?: number; reason?: string; action?: string; bonus?: number; rider?: boolean }
+export interface Courier { id: string; label: string; perk: string; at: number; jumpTicks?: number; slideTicks?: number }
 export interface Theme { id: string; label: string; phaseOffset: number }
 export interface Content {
   id: string; kind: "daily" | "journey" | "learn" | "practice" | "challenge" | "attract"; label?: string; briefing?: string;
@@ -59,7 +75,7 @@ export interface Entry {
 }
 export interface Progression {
   journeyCompleted: Record<string, { score: number; ticks?: number }>; lessonsCompleted: Record<string, boolean>;
-  challengesCompleted: Record<string, { score: number }>; totalDistance: number; totalRuns: number; dailyDays: string[]; bestDaily: Record<string, number>;
+  challengesCompleted: Record<string, { score: number }>; totalDistance: number; totalRuns: number; courier: string; dailyDays: string[]; bestDaily: Record<string, number>;
 }
 export interface SaveDoc { v: number; progression: Progression; achievements: { unlocked: Record<string, string> }; leaderboard: { entries: Entry[] } }
 export interface Options { colorPalette: string; leftHanded: boolean; hints: boolean }
@@ -67,7 +83,11 @@ export interface Options { colorPalette: string; leftHanded: boolean; hints: boo
 interface RulesApi {
   TICKS_PER_SECOND: number; LANE_WIDTH: number; JUMP_TICKS: number; SLIDE_TICKS: number; ACTIONS: Action[];
   speedAt(distance: number, config: Partial<Config>): number;
-  jumpHeight(jumpTicksLeft: number): number;
+  jumpHeight(jumpTicksLeft: number, total?: number): number;
+  TRAIN_TOP: number; TRAIN_DEPTH: number;
+  zoneAt(state: State): { from: number; to: number; verb: "jump" | "slide"; name?: string } | null;
+  coinLane(coin: Coin, tick: number): number;
+  bossProgress(state: State): { done: number; total: number } | null;
   totalScore(state: State): number;
   createInitialState(seed: number, config: Partial<Config>): State;
   step(state: State, command: string): RulesEvent[];
@@ -77,6 +97,10 @@ interface ContentApi {
   THEMES: Record<string, Theme>; THEME_IDS: string[];
   LESSONS: Content[]; JOURNEY_STAGES: Content[]; CHALLENGES: Content[]; ACHIEVEMENTS: Achievement[];
   dailyInfo(date?: Date): Content & { day: string };
+  seasonOpen(item: Content, date?: Date): boolean;
+  COURIERS: Courier[];
+  unlockedCouriers(totalDistance: number): Courier[];
+  withCourier<T extends Content>(content: T, courierId: string, totalDistance: number): T;
   practiceConfig(difficulty: string): Omit<Content, "seed">;
   referenceBotAction(state: State): Action;
 }

@@ -1,0 +1,24 @@
+# The courier never leaves the center lane: the magnet switches on at 300
+# units, pulls the high tokens without a jump, then runs out.
+# viewport 390x844@3
+until 300 Metro Dash
+frames 30
+touch =Challenges
+until 120 Grounded
+frames 10
+swipe 50% 80% 50% 20% 6
+frames 40
+touch =Token Magnet
+until 120 Expected
+frames 10
+touch =Start
+until 120 GO
+frames 25
+expect Magnet at 300 units
+until 600 Magnet on
+save magnet-on
+until 600 Magnet spent
+save magnet-spent
+until 600 Stage Complete
+frames 20
+save magnet-complete

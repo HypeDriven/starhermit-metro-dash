@@ -146,7 +146,9 @@ let checkpoints: Checkpoint[] = [];
 let checkpointTick = 0;
 let lastAnnouncedScore = 0;
 
-export function startRun(content: Item, restored: Session | null = null): void {
+export function startRun(base: Item, restored: Session | null = null): void {
+  // the chosen courier's perk joins journey, practice and challenge runs
+  const content = restored ? base : Content.withCourier(base, save().progression.courier, save().progression.totalDistance);
   audio.setSuspended(false);
   app.pending = null;
   app.content = content;
@@ -201,9 +203,17 @@ function handleEvents(events: RulesEvent[], state: State): void {
     audio.event(e.type);
     if (e.type === "invalid") announce(T("Can’t do that: {reason}", { reason: e.reason ?? "" }));
     else if (e.type === "crash") {
-      announce(T("Crash!"), true);
+      announce(e.kind === "inspector" ? T("The inspector caught you") : T("Crash!"), true);
       if (!preferences().reducedMotion) { try { vibrate(80); } catch { /* no motor */ } }
-    } else if (e.type === "goal") announce(T("Objective complete!"));
+    } else if (e.type === "board-ready") announce(T("Board ready"), true);
+    else if (e.type === "board-break") announce(T("Board broken"), true);
+    else if (e.type === "magnet-on") announce(T("Magnet on"), true);
+    else if (e.type === "magnet-end") announce(T("Magnet spent"));
+    else if (e.type === "ride-on") announce(T("On the roof"), true);
+    else if (e.type === "boss-clear") announce(T("Gate cleared: +{n}", { n: fmt(e.bonus ?? 0) }), true);
+    else if (e.type === "coin" && e.rider) announce(T("Rider picked up"));
+    else if (e.type === "inspector-clear") announce(T("The inspector fell back"));
+    else if (e.type === "goal") announce(T("Objective complete!"));
   }
 }
 
@@ -290,13 +300,15 @@ function handleRunEnd(result: RunResult): void {
 export function resultsTitle(): string {
   const r = app.results?.result;
   if (!r) return "";
+  if (r.crashedKind === "inspector") return T("The inspector caught you");
   return r.reason === "goal" ? T("Stage Complete") : r.reason === "moves" ? T("Out of Moves") : r.reason === "quit" ? T("Run Ended") : T("Run Over");
 }
-const CRASH_NAMES: Record<string, string> = { barrier: N("barrier"), sign: N("sign"), block: N("kiosk") };
+const CRASH_NAMES: Record<string, string> = { barrier: N("barrier"), sign: N("sign"), block: N("kiosk"), train: N("train"), rails: N("live rail"), tunnel: N("low ceiling"), walk: N("gap") };
 export function resultsHeadline(): string {
   const r = app.results?.result;
   if (!r) return "";
   if (r.reason === "goal") return T("Objective complete — {n} points", { n: fmt(r.score) });
+  if (r.crashedKind === "inspector") return T("{n} points", { n: fmt(r.score) });
   if (r.reason === "crash") return T("Crushed it until the {obstacle} fought back — {n} points", { obstacle: T(CRASH_NAMES[r.crashedKind ?? ""] ?? N("track")), n: fmt(r.score) });
   return T("{n} points", { n: fmt(r.score) });
 }

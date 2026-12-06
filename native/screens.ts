@@ -264,7 +264,8 @@ function listScreen(w: number, kind: "learn" | "challenge"): void {
   const learn = kind === "learn";
   heading("h2", learn ? T("Learn") : T("Challenges"), w, `${kind}-h`);
   para(learn ? T("Interactive lessons. Each one teaches a single rule — and makes you use it.") : T("Constrained runs: restricted tools, move budgets, express speed."), w, "muted", `${kind}-note`);
-  const items = learn ? Content.LESSONS : Content.CHALLENGES;
+  const now = new Date(platform.nowMs());
+  const items = learn ? Content.LESSONS : Content.CHALLENGES.filter((c) => Content.seasonOpen(c, now));
   const cw = Math.min(560, w);
   ui.column(`${kind}-list`, () => items.forEach((it, i) => {
     const mark = learn ? (p.lessonsCompleted[it.id] ? `✓ ${T("done")}` : "") : p.challengesCompleted[it.id] ? `✓ ${fmt(p.challengesCompleted[it.id]!.score)}` : "";
@@ -474,6 +475,16 @@ function settingsScreen(w: number): void {
     const pick = ui.id("set-palette").select(T("Color palette"), idx, PALETTES.map(([, l]) => T(l)), { width: Math.min(iw, 320) } as ui.WidgetOptions);
     if (pick !== idx) later(() => { const id = PALETTES[pick]![0]; if (Save.PALETTES.includes(id)) platform.setOption("colorPalette", id); audio.event("ui"); });
   });
+  fieldset("set-courier", T("Courier"), fw, (iw) => {
+    const p = save().progression;
+    const open = Content.unlockedCouriers(p.totalDistance);
+    const idx = Math.max(0, open.findIndex((c) => c.id === p.courier));
+    const pick = ui.id("set-courier").select(T("Courier"), idx, open.map((c) => T(c.label)), { width: Math.min(iw, 320) } as ui.WidgetOptions);
+    if (pick !== idx) later(() => { p.courier = open[pick]!.id; platform.saveNow(); audio.event("ui"); });
+    para(T(open[idx]!.perk), iw, "small-muted", "courier-perk", "start");
+    const next = Content.COURIERS.find((c) => c.at > p.totalDistance);
+    para(next ? T("Next courier: {name} at {n} total units", { name: T(next.label), n: fmt(next.at) }) : T("Every courier is unlocked"), iw, "small-muted", "courier-next", "start");
+  });
   fieldset("set-access", T("Accessibility & Controls"), fw, () => {
     const check = (key: "leftHanded" | "hints", text: string): void => {
       const cur = !!o[key];
@@ -534,6 +545,30 @@ function runScreen(L: Layout): void {
         },
       });
       if (st.movesLeft !== null) ui.style(__l10nStyle("moves")).id("hud-moves").label(T("Moves left: {n}", { n: st.movesLeft }));
+      if (st.board) {
+        const board = {
+          charging: N("Board at {n} units"), ready: N("Board ready"), spent: N("Board broken"),
+        };
+        para(T(board[st.board], { n: fmt(st.config.boardAt!) }), leftW - 2 * (railPad + 4), objCls, "hud-board", "start");
+      }
+      if (st.magnet) {
+        const magnet = {
+          charging: N("Magnet at {n} units"), active: N("Magnet on"), spent: N("Magnet spent"),
+        };
+        para(T(magnet[st.magnet], { n: fmt(st.config.magnetAt!) }), leftW - 2 * (railPad + 4), objCls, "hud-magnet", "start");
+      }
+      const zone = Rules.zoneAt(st);
+      if (zone) {
+        const name = zone.name || (zone.verb === "slide" ? "tunnel" : "rails");
+        const zoneText = { rails: N("Live rails: keep jumping or ride a train"), tunnel: N("Low tunnel: keep sliding"), walk: N("Raised walk: keep jumping") }[name as "rails" | "tunnel" | "walk"] ?? N("Live rails: keep jumping or ride a train");
+        para(T(zoneText), leftW - 2 * (railPad + 4), objCls, "hud-zone", "start");
+      }
+      if (st.rideId) para(T("On the roof"), leftW - 2 * (railPad + 4), objCls, "hud-ride", "start");
+      const boss = Rules.bossProgress(st);
+      if (boss) para(T("Gate: {done} of {total} rows", { done: boss.done, total: boss.total }), leftW - 2 * (railPad + 4), objCls, "hud-boss", "start");
+      if (st.inspectorGap !== undefined) {
+        para(T("Inspector: {n} units behind", { n: fmt(Math.ceil(st.inspectorGap / 10)) }), leftW - 2 * (railPad + 4), objCls, "hud-inspector", "start");
+      }
     }, { style: L.short ? "hud-rail-small" : "hud-rail", width: leftW, spacing: 6 });
   });
   // #hud-right: score, distance, tokens, speed (labels hidden on a portrait phone)

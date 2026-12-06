@@ -81,3 +81,11 @@ test('the game\'s own options from the old settings; the legacy KV keys to remov
   }
   assert.ok(!BROWSER_KEYS.includes('bindings'));
 });
+
+test('the chosen courier defaults for old saves and survives normalize and merge', () => {
+  const old = normalize({ progression: { totalDistance: 10 } });
+  assert.equal(old.progression.courier, 'rookie');
+  const mine = normalize({ progression: { courier: 'glider', totalDistance: 2000 } });
+  assert.equal(mine.progression.courier, 'glider');
+  assert.equal(merge(mine, old).progression.courier, 'glider');
+});

@@ -3,6 +3,7 @@
 tests/
 tools/
 spec.md
+todo.md
 knownissues.md
 LICENSE.md
 coverart.png

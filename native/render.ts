@@ -193,7 +193,8 @@ interface World {
   detailGroup: Group; buildings: InstancedMesh; beacons: InstancedMesh; buildingData: { h: number; w: number; d: number; off: number; x: number }[];
   lamps: InstancedMesh; lampGlows: InstancedMesh; lampGlowMat: MeshBasicMaterial; pools: InstancedMesh; poolMat: MeshBasicMaterial;
   player: Group; board: Mesh; strip: Mesh; hover: Mesh; hoverMat: MeshBasicMaterial;
-  obstacles: Record<"barrier" | "sign" | "block", Group[]>; blinkMat: MeshBasicMaterial; coins: Mesh[];
+  inspector: Group; inspectorLegs: [Mesh, Mesh];
+  obstacles: Record<"barrier" | "sign" | "block" | "train", Group[]>; blinkMat: MeshBasicMaterial; coins: Mesh[];
   sparks: Record<SparkKind, GPUParticleEmitter>; motes: Points; moteMat: PointsMaterial;
 }
 let world: World | null = null;
@@ -365,6 +366,26 @@ function buildWorld(): World {
   hover.noAO = true;
   root.add(player, hover);
 
+  const inspector = new Group();
+  const uniform = mat({ color: 0x183568, roughness: 0.62, emissive: 0x183568, emissiveIntensity: 0.3 });
+  const badge = new MeshBasicMaterial({ color: 0x9bdcfe });
+  const torso = new Mesh(new CapsuleGeometry(0.51, 0.65, 4, 12), uniform);
+  torso.position.y = 1.3;
+  const head = new Mesh(new SphereGeometry(0.37, 12, 8), trimMat);
+  head.position.y = 2.2;
+  const cap = new Mesh(new BoxGeometry(0.84, 0.22, 0.88), uniform);
+  cap.position.set(0, 2.42, -0.1);
+  const vest = new Mesh(new BoxGeometry(0.8, 0.16, 0.72), badge);
+  vest.position.y = 1.55;
+  const legGeometry = new BoxGeometry(0.28, 0.84, 0.33);
+  legGeometry.translate(0, -0.34, 0);
+  const inspectorLegs: [Mesh, Mesh] = [new Mesh(legGeometry, uniform), new Mesh(legGeometry, uniform)];
+  inspectorLegs[0].position.set(-0.26, 0.78, 0);
+  inspectorLegs[1].position.set(0.26, 0.78, 0);
+  inspector.add(torso, head, cap, vest, ...inspectorLegs);
+  inspector.visible = false;
+  root.add(inspector);
+
   // obstacle pools
   const postMat = mat({ color: 0x333844, roughness: 0.35, metalness: 0.8 });
   const barMat = mat({ map: stripeTex, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4 }, true);
@@ -381,6 +402,8 @@ function buildWorld(): World {
   const signPostGeo = new CylinderGeometry(0.09, 0.09, 3.9, 8);
   const kioskGeo = new BoxGeometry(LANE_WIDTH - 1.4, 3.4, 2.2);
   const roofGeo = new BoxGeometry(LANE_WIDTH - 1.0, 0.3, 2.6);
+  const trainGeo = new BoxGeometry(LANE_WIDTH - 1.2, Rules.TRAIN_TOP, 1);
+  const trainRoofGeo = new BoxGeometry(LANE_WIDTH - 1.0, 0.2, 1);
   // BoxGeometry groups: +x, -x, +y, -y, +z (faces the camera), -z
   const faced = (side: Material, face: Material): Material[] => [side, side, side, side, face, side];
   const cast = <M extends Mesh<Material> | Mesh<Material[]>>(m: M): M => { m.castShadow = true; return m; };
@@ -404,6 +427,14 @@ function buildWorld(): World {
       g.add(panel, p1, p2);
       return g;
     },
+    train: (): Group => {
+      // unit-length car: the placement scales it to the train's depth
+      const g = new Group();
+      const body = cast(new Mesh(trainGeo, faced(kioskSideMat, kioskFaceMat))); body.position.y = Rules.TRAIN_TOP / 2;
+      const top = cast(new Mesh(trainRoofGeo, roofMat)); top.position.y = Rules.TRAIN_TOP + 0.1;
+      g.add(body, top);
+      return g;
+    },
     block: (): Group => {
       const g = new Group();
       const kiosk = cast(new Mesh(kioskGeo, faced(kioskSideMat, kioskFaceMat))); kiosk.position.y = 1.7;
@@ -412,9 +443,9 @@ function buildWorld(): World {
       return g;
     },
   };
-  const obstacles = { barrier: [] as Group[], sign: [] as Group[], block: [] as Group[] };
-  for (const kind of ["barrier", "sign", "block"] as const) {
-    for (let i = 0; i < 22; i++) {
+  const obstacles = { barrier: [] as Group[], sign: [] as Group[], block: [] as Group[], train: [] as Group[] };
+  for (const kind of ["barrier", "sign", "block", "train"] as const) {
+    for (let i = 0; i < (kind === "train" ? 6 : 22); i++) {
       const g = makers[kind]();
       g.visible = false;
       root.add(g);
@@ -460,7 +491,7 @@ function buildWorld(): World {
   scene.add(root);
   return {
     root, groundMat, buildingMat, bodyMat, coinMat, envMats, detailGroup, buildings, beacons, buildingData, lamps, lampGlows, lampGlowMat, pools, poolMat,
-    player, board, strip, hover, hoverMat, obstacles, blinkMat, coins, sparks, motes, moteMat,
+    player, board, strip, hover, hoverMat, inspector, inspectorLegs, obstacles, blinkMat, coins, sparks, motes, moteMat,
   };
 }
 
@@ -573,6 +604,7 @@ export function handleEvents(events: RulesEvent[], state: State): void {
   for (const e of events) {
     if (e.type === "coin") spawnSparks("coin", (e.lane ?? 0) * LANE_WIDTH, 1.4, -2, 10);
     else if (e.type === "crash") { shake = reducedMotion ? 0 : CAMERA.shake.crash; spawnSparks("crash", state.lane * LANE_WIDTH, 1.5, -2, 60); }
+    else if (e.type === "board-break") spawnSparks("crash", state.lane * LANE_WIDTH, 0.6, 0, 40);
     else if (e.type === "dodge" && !reducedMotion) shake = Math.max(shake, CAMERA.shake.dodge);
     else if (e.type === "goal") spawnSparks("goal", state.lane * LANE_WIDTH, 2, -4, 80);
   }
@@ -673,7 +705,7 @@ export function update(state: State | null, alpha: number, dtIn: number, time: n
   // player: spring toward lane x; height/pose from sim state
   const targetX = state.lane * LANE_WIDTH;
   [playerX, playerVX] = spring(playerX, playerVX, targetX, CAMERA.springK, dt);
-  const h = Rules.jumpHeight(state.jumpTicksLeft);
+  const h = (state.rideId ? Rules.TRAIN_TOP : 0) + Rules.jumpHeight(state.jumpTicksLeft, state.config.jumpTicks || Rules.JUMP_TICKS);
   const sliding = state.slideTicksLeft > 0;
   const now = time * 1000;
   w.player.position.x = playerX;
@@ -683,20 +715,39 @@ export function update(state: State | null, alpha: number, dtIn: number, time: n
   w.player.scale.x = w.player.scale.z = sliding ? 1.05 : 1;
   w.board.rotation.x = state.jumpTicksLeft > 0 ? 0.25 : 0;
   w.strip.rotation.x = w.board.rotation.x;
+  (w.strip.material as MeshBasicMaterial).color.setRGB(
+    state.board === "ready" ? 2.4 : 0.35,
+    state.board === "ready" ? 1.8 : 2.4,
+    state.board === "ready" ? 0.35 : 2.1,
+  );
   w.hover.position.x = playerX;
   w.hoverMat.opacity = 0.5 / (1 + h * 0.6);
 
+  if (state.inspectorGap === undefined) {
+    w.inspector.visible = false;
+  } else {
+    const gapZ = 0.8 + state.inspectorGap * 0.04;
+    w.inspector.position.z = w.inspector.visible && !still
+      ? w.inspector.position.z + (gapZ - w.inspector.position.z) * Math.min(1, dt * 12) : gapZ;
+    w.inspector.visible = true;
+    w.inspector.position.x = playerX + (playerX > LANE_WIDTH / 2 ? -0.9 : 0.9);
+    const stride = still ? 0 : 0.65 * Math.sin(state.tick * 0.55);
+    w.inspectorLegs[0].rotation.x = stride;
+    w.inspectorLegs[1].rotation.x = -stride;
+  }
+
   // obstacles: pool entries for the visible state obstacles
-  const used = { barrier: 0, sign: 0, block: 0 };
+  const used = { barrier: 0, sign: 0, block: 0, train: 0 };
   for (const ob of state.obstacles) {
     const rel = ob.z - distance;
-    if (rel < -8 || rel > 320) continue;
+    if (rel < -(8 + (ob.depth ?? 0) / 2) || rel - (ob.depth ?? 0) / 2 > 320) continue;
     const g = w.obstacles[ob.kind][used[ob.kind]++];
     if (!g) continue;
     g.visible = true;
     g.position.set(ob.lane * LANE_WIDTH, 0, -rel);
+    if (ob.kind === "train") g.scale.z = ob.depth ?? Rules.TRAIN_DEPTH;
   }
-  for (const kind of ["barrier", "sign", "block"] as const) {
+  for (const kind of ["barrier", "sign", "block", "train"] as const) {
     const pool = w.obstacles[kind];
     for (let i = used[kind]; i < pool.length; i++) pool[i]!.visible = false;
   }
@@ -714,7 +765,16 @@ export function update(state: State | null, alpha: number, dtIn: number, time: n
     const mesh = w.coins[ci++];
     if (!mesh) break;
     mesh.visible = true;
-    mesh.position.set(c.lane * LANE_WIDTH, c.high ? 3.4 : 1.1, -rel);
+    // a rider glides to its next lane over the last few ticks of each period
+    let lane = Rules.coinLane(c, state.tick);
+    if (c.rider) {
+      const phase = (state.tick % c.rider.period) - (c.rider.period - 5);
+      if (phase > 0) lane += (Rules.coinLane(c, state.tick + 5) - lane) * (phase / 5);
+    }
+    mesh.position.x = lane * LANE_WIDTH;
+    mesh.position.y = c.high ? 3.4 : 1.1;
+    mesh.position.z = -rel;
+    mesh.scale.setScalar(c.rider ? 1.7 : 1);
     mesh.rotation.y = spin;
   }
   for (; ci < w.coins.length; ci++) w.coins[ci]!.visible = false;

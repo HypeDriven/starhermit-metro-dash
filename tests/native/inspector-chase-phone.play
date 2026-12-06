@@ -1,0 +1,35 @@
+# viewport 390x844@3
+until 300 Metro Dash
+frames 30
+touch =Challenges
+until 120 Inspector Chase
+touch =Inspector Chase
+until 120 Expected
+frames 10
+touch =Start
+until 120 GO
+until 240 Inspector: 8 units behind
+save inspector-closing
+until 120 Run Over
+frames 20
+save inspector-impact
+touch =Retry
+until 120 GO
+swipe 65% 60% 30% 60% 3
+until 240 The inspector caught you
+frames 20
+save inspector-caught
+touch =Retry
+until 120 GO
+until 240 Inspector: 8 units behind
+frames 1
+swipe 46% 65% 46% 32% 3
+until 120 Inspector: 15 units behind
+save inspector-after-jump
+until 120 Inspector: 9 units behind
+swipe 46% 30% 46% 65% 3
+until 120 Inspector: 15 units behind
+save inspector-after-slide
+until 240 Stage Complete
+frames 20
+save inspector-escaped

@@ -1,0 +1,23 @@
+# A portrait touch swipe avoids the first kiosk and places the courier in
+# the lane where the next two impacts verify the distance-earned board.
+# viewport 390x844@3
+until 300 Metro Dash
+frames 30
+touch =Challenges
+until 120 Grounded
+frames 10
+touch =One-Save Board
+until 120 Expected
+frames 10
+touch =Start
+until 120 GO
+frames 25
+expect Board at 420 units
+swipe 65% 60% 30% 60% 3
+until 600 Board ready
+save board-ready
+until 180 Board broken
+save board-broken
+until 220 Run Over
+frames 20
+save board-crash

@@ -26,6 +26,7 @@ export { isMuted, setMuted };
 
 const SFX_BY_EVENT: Record<string, string> = {
   lane: "lane-switch", jump: "jump", slide: "slide", coin: "token-pickup", dodge: "near-miss", invalid: "invalid-move", crash: "crash",
+  "board-ready": "achievement", "board-break": "crash", "magnet-on": "achievement", "ride-on": "achievement", "boss-clear": "goal-reached",
   goal: "goal-reached", countdown: "countdown-beep", go: "go-signal", ui: "ui-tap", achievement: "achievement", rewind: "rewind", best: "personal-best",
 };
 const clips = new Map<string, AudioClip>();

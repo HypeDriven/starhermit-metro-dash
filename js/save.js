@@ -25,6 +25,7 @@ const DEFAULT_PROGRESSION = {
   challengesCompleted: {}, // challengeId -> {score}
   totalDistance: 0,
   totalRuns: 0,
+  courier: 'rookie', // chosen courier (unlocked by distance)
   dailyDays: [], // UTC day strings played
   bestDaily: {}, // day -> score
 };
@@ -44,6 +45,7 @@ export function normalizeProgression(raw) {
   if (isObj(r.lessonsCompleted)) for (const [id, v] of Object.entries(r.lessonsCompleted)) if (v) p.lessonsCompleted[id] = true;
   p.totalDistance = Math.max(0, num(r.totalDistance));
   p.totalRuns = Math.max(0, num(r.totalRuns));
+  if (typeof r.courier === 'string') p.courier = r.courier;
   if (Array.isArray(r.dailyDays)) p.dailyDays = [...new Set(r.dailyDays.filter((d) => typeof d === 'string'))].sort();
   if (isObj(r.bestDaily)) for (const [d, s] of Object.entries(r.bestDaily)) p.bestDaily[d] = num(s);
   return p;

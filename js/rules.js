@@ -30,7 +30,7 @@ export const ACTIONS = ['left', 'right', 'jump', 'slide', 'wait'];
 //  barrier — ground barrier: jump over it or change lane
 //  sign    — overhead sign: slide under it or change lane
 //  block   — full-height obstacle (kiosk/train car): must change lane
-export const OBSTACLE_KINDS = ['barrier', 'sign', 'block'];
+export const OBSTACLE_KINDS = ['barrier', 'sign', 'block', 'train'];
 
 export function speedAt(distance, config) {
   const base = 2.1 * (config.speedScale || 1);
@@ -40,14 +40,31 @@ export function speedAt(distance, config) {
 }
 
 // Parabolic jump height given ticks remaining (0 == grounded).
-export function jumpHeight(jumpTicksLeft) {
+export function jumpHeight(jumpTicksLeft, total = JUMP_TICKS) {
   if (jumpTicksLeft <= 0) return 0;
-  const t = JUMP_TICKS - jumpTicksLeft;
-  return 4 * JUMP_HEIGHT * (t / JUMP_TICKS) * (1 - t / JUMP_TICKS);
+  const t = total - jumpTicksLeft;
+  return 4 * JUMP_HEIGHT * (t / total) * (1 - t / total);
 }
 
 const BARRIER_CLEAR_HEIGHT = 2.0; // must be at least this high to clear a barrier
 const COIN_HIGH_HEIGHT = 2.5; // at/above this collects "high" coins
+// The chase uses tenths of a track unit so closing and recovery are exact.
+const INSPECTOR_START_GAP = 140;
+const INSPECTOR_MAX_GAP = 150;
+const INSPECTOR_CLEARANCE = 85;
+// Token magnet: once earned, tokens in the courier's lane within reach are
+// pulled in (high ones too) until the span of track has been covered.
+const MAGNET_SPAN = 240;
+const MAGNET_REACH = 40;
+// Train roof: a courier at least this high when a train's front arrives lands
+// on it and rides until jumping off sideways or the train ends.
+export const TRAIN_TOP = 3.0;
+export const TRAIN_DEPTH = 36;
+// Zones (hot rails, tunnels, raised walks): a stretch that demands one verb.
+// A few ticks of grace cover the landing between two jumps or slides.
+const ZONE_GRACE = 4;
+// Stranded riders pay this many tokens' worth.
+const RIDER_VALUE = 3;
 
 const DEFAULT_CONFIG = {
   goal: null, // {type:'distance'|'coins'|'actions', value, action?} | null (endless)
@@ -57,6 +74,29 @@ const DEFAULT_CONFIG = {
   noFullBlocks: false, // generator must not emit 'block' kind (lane-restricted play)
   script: null, // optional fixed spawn sequence for lessons: [{z, lane, kind}|{z, lane, coin, high}]
 };
+
+// The zone verb the courier must keep up at this distance, or null.
+export function zoneAt(state) {
+  const zones = state.config.zones;
+  if (!zones) return null;
+  for (const z of zones) if (state.distance >= z.from && state.distance < z.to) return z;
+  return null;
+}
+
+// A stranded rider weaves across lanes with the clock; ordinary tokens stay put.
+export function coinLane(coin, tick) {
+  const r = coin.rider;
+  if (!r) return coin.lane;
+  return r.path[Math.floor(tick / r.period) % r.path.length];
+}
+
+// How many boss rows (distinct z of boss-flagged script items) lie behind us.
+export function bossProgress(state) {
+  const script = state.config.script;
+  if (!script || !state.config.boss) return null;
+  const rows = [...new Set(script.filter((i) => i.boss).map((i) => i.z))];
+  return { done: rows.filter((z) => z + OBSTACLE_DEPTH < state.distance).length, total: rows.length };
+}
 
 export function normalizeConfig(config) {
   return Object.assign({}, DEFAULT_CONFIG, config || {});
@@ -86,6 +126,11 @@ export function createInitialState(seed, config) {
     config: cfg,
   };
   const rng = new Rng(state.seed);
+  if (cfg.boardAt > 0) state.board = 'charging';
+  if (cfg.inspectorChase) state.inspectorGap = INSPECTOR_START_GAP;
+  if (cfg.magnetAt > 0) state.magnet = 'charging';
+  if (cfg.zones) state.zoneGrace = 0;
+  if (cfg.boss) state.bossDone = false;
   ensureSpawned(state, rng);
   state.rngState = rng.state;
   return state;
@@ -106,6 +151,11 @@ function generatorRng(state) {
 function patternTable(state) {
   const d = state.distance;
   const t = [];
+  if (state.config.patternMix) {
+    // A season route's own mix replaces the distance-shaped table.
+    for (const [name, w] of Object.entries(state.config.patternMix)) if (w > 0) t.push({ name, w });
+    return t;
+  }
   const noBlocks = state.config.noFullBlocks;
   t.push({ name: 'single-barrier', w: 10 });
   t.push({ name: 'single-sign', w: d > 300 ? 10 : 0 });
@@ -132,12 +182,16 @@ function pickPattern(state, rng) {
   return table[table.length - 1].name;
 }
 
-function addObstacle(state, z, lane, kind) {
-  state.obstacles.push({ id: state.nextId++, z, lane, kind, passed: false });
+function addObstacle(state, z, lane, kind, depth) {
+  const ob = { id: state.nextId++, z, lane, kind, passed: false };
+  if (kind === 'train') ob.depth = depth || TRAIN_DEPTH;
+  state.obstacles.push(ob);
 }
 
-function addCoin(state, z, lane, high) {
-  state.coins.push({ id: state.nextId++, z, lane, high: !!high, taken: false });
+function addCoin(state, z, lane, high, rider) {
+  const c = { id: state.nextId++, z, lane, high: !!high, taken: false };
+  if (rider) c.rider = { path: rider.path.slice(), period: rider.period };
+  state.coins.push(c);
 }
 
 function spawnPattern(state, rng, z) {
@@ -206,6 +260,18 @@ function spawnPattern(state, rng, z) {
       }
       return 80;
     }
+    case 'train-ride': {
+      // a train with tokens on its roof; the other two lanes stay free
+      const lane = rng.pick(lanes);
+      addObstacle(state, z, lane, 'train');
+      for (let i = 0; i < 4; i++) addCoin(state, z - 10 + i * 10, lane, true);
+      return TRAIN_DEPTH + 50;
+    }
+    case 'rider-weave': {
+      const start = rng.int(0, 2);
+      addCoin(state, z, 0, false, { path: [-1, 0, 1, 0].slice(start).concat([-1, 0, 1, 0].slice(0, start)), period: 24 });
+      return 60;
+    }
     case 'gap':
     default:
       return 50;
@@ -217,8 +283,8 @@ function ensureSpawned(state, rng) {
     // Scripted lessons: emit the script exactly once, then nothing.
     if (!state.scriptEmitted) {
       for (const item of state.config.script) {
-        if (item.coin) addCoin(state, item.z, item.lane, item.high);
-        else addObstacle(state, item.z, item.lane, item.kind);
+        if (item.coin) addCoin(state, item.z, item.lane, item.high, item.rider);
+        else addObstacle(state, item.z, item.lane, item.kind, item.depth);
       }
       state.scriptEmitted = true;
     }
@@ -303,12 +369,12 @@ export function step(state, command) {
     if (state.movesLeft !== null) state.movesLeft -= 1;
     events.push({ type: 'lane', lane: state.lane });
   } else if (command === 'jump') {
-    state.jumpTicksLeft = JUMP_TICKS;
+    state.jumpTicksLeft = state.config.jumpTicks || JUMP_TICKS;
     state.stats.jumps += 1;
     if (state.movesLeft !== null) state.movesLeft -= 1;
     events.push({ type: 'jump' });
   } else if (command === 'slide') {
-    state.slideTicksLeft = SLIDE_TICKS;
+    state.slideTicksLeft = state.config.slideTicks || SLIDE_TICKS;
     state.stats.slides += 1;
     if (state.movesLeft !== null) state.movesLeft -= 1;
     events.push({ type: 'slide' });
@@ -320,18 +386,34 @@ export function step(state, command) {
   state.distance += speed;
   if (state.jumpTicksLeft > 0) state.jumpTicksLeft -= 1;
   if (state.slideTicksLeft > 0) state.slideTicksLeft -= 1;
-  const height = jumpHeight(state.jumpTicksLeft);
+  // lane changes step off a train; otherwise the roof lifts every jump
+  if (state.rideId && (state.lane !== state.rideLane)) { state.rideId = null; events.push({ type: 'ride-off' }); }
+  const height = (state.rideId ? TRAIN_TOP : 0) + jumpHeight(state.jumpTicksLeft, state.config.jumpTicks || JUMP_TICKS);
+  if (state.board === 'charging' && state.distance >= state.config.boardAt) {
+    state.board = 'ready';
+    events.push({ type: 'board-ready' });
+  }
+  if (state.magnet === 'charging' && state.distance >= state.config.magnetAt) {
+    state.magnet = 'active';
+    events.push({ type: 'magnet-on' });
+  }
+  if (state.magnet === 'active' && state.distance >= state.config.magnetAt + (state.config.magnetSpan || MAGNET_SPAN)) {
+    state.magnet = 'spent';
+    events.push({ type: 'magnet-end' });
+  }
 
   // --- obstacle resolution: anything whose body we entered this tick ---
   for (const ob of state.obstacles) {
     if (ob.passed) continue;
-    const frontEdge = ob.z - OBSTACLE_DEPTH / 2 - PLAYER_DEPTH / 2;
-    const backEdge = ob.z + OBSTACLE_DEPTH / 2 + PLAYER_DEPTH / 2;
+    const depth = ob.depth || OBSTACLE_DEPTH;
+    const frontEdge = ob.z - depth / 2 - PLAYER_DEPTH / 2;
+    const backEdge = ob.z + depth / 2 + PLAYER_DEPTH / 2;
     if (backEdge < prevDistance || frontEdge > state.distance) {
       if (backEdge < state.distance) {
         ob.passed = true;
         state.score.dodge += SCORE.DODGE;
         events.push({ type: 'dodge', id: ob.id, kind: ob.kind });
+        if (state.rideId === ob.id) { state.rideId = null; events.push({ type: 'ride-off' }); }
       }
       continue;
     }
@@ -340,12 +422,69 @@ export function step(state, command) {
     let hit = false;
     if (ob.kind === 'barrier') hit = height < BARRIER_CLEAR_HEIGHT;
     else if (ob.kind === 'sign') hit = state.slideTicksLeft <= 0;
-    else hit = true; // block
+    else if (ob.kind === 'train') {
+      if (state.rideId === ob.id) hit = false;
+      else if (height >= TRAIN_TOP) {
+        state.rideId = ob.id;
+        state.rideLane = ob.lane;
+        state.jumpTicksLeft = 0;
+        events.push({ type: 'ride-on', id: ob.id });
+      } else hit = true;
+    } else hit = true; // block
     if (hit) {
+      if (state.board === 'ready') {
+        state.board = 'spent';
+        ob.passed = true;
+        events.push({ type: 'board-break', lane: ob.lane });
+        continue;
+      }
       state.status = 'over';
       state.reason = 'crash';
       state.crashedInto = { id: ob.id, kind: ob.kind, lane: ob.lane, z: ob.z };
       events.push({ type: 'crash', kind: ob.kind, lane: ob.lane });
+      finalizeScore(state);
+      return events;
+    }
+    if (state.inspectorGap !== undefined && !ob.inspectorCleared) {
+      ob.inspectorCleared = true;
+      state.inspectorGap = Math.min(INSPECTOR_MAX_GAP, state.inspectorGap + INSPECTOR_CLEARANCE);
+      events.push({ type: 'inspector-clear' });
+    }
+  }
+
+  // --- zones: keep the verb up (jumping or riding a train; sliding in a tunnel) ---
+  if (state.zoneGrace !== undefined) {
+    const zone = zoneAt(state);
+    if (!zone) state.zoneGrace = 0;
+    else {
+      const safe = zone.verb === 'slide' ? state.slideTicksLeft > 0 : (state.jumpTicksLeft > 0 || !!state.rideId);
+      state.zoneGrace = safe ? 0 : state.zoneGrace + 1;
+      if (state.zoneGrace > ZONE_GRACE) {
+        const kind = zone.name || (zone.verb === 'slide' ? 'tunnel' : 'rails');
+        state.status = 'over';
+        state.reason = 'crash';
+        state.crashedInto = { kind, lane: state.lane, z: state.distance };
+        events.push({ type: 'crash', kind, lane: state.lane });
+        finalizeScore(state);
+        return events;
+      }
+    }
+  }
+  if (state.bossDone === false && state.distance >= state.config.boss.endZ) {
+    state.bossDone = true;
+    state.score.bonus = (state.score.bonus || 0) + state.config.boss.bonus;
+    events.push({ type: 'boss-clear', bonus: state.config.boss.bonus });
+  }
+
+  // Jumping a barrier or sliding under a sign makes the inspector lose ground
+  // once. Lane changes and tricks on empty track cannot slow the pursuit.
+  if (state.inspectorGap !== undefined) {
+    state.inspectorGap -= 1;
+    if (state.inspectorGap === 0) {
+      state.status = 'over';
+      state.reason = 'crash';
+      state.crashedInto = { kind: 'inspector', lane: state.lane, z: state.distance };
+      events.push({ type: 'crash', kind: 'inspector', lane: state.lane });
       finalizeScore(state);
       return events;
     }
@@ -354,11 +493,25 @@ export function step(state, command) {
   // --- coins ---
   for (const c of state.coins) {
     if (c.taken) continue;
+    if (state.magnet === 'active' && c.lane === state.lane && c.z >= prevDistance - 2 && c.z <= state.distance + MAGNET_REACH) {
+      c.taken = true;
+      state.stats.coins += 1;
+      state.score.collect += SCORE.COIN;
+      events.push({ type: 'coin', id: c.id, lane: c.lane, magnet: true });
+      continue;
+    }
     if (c.z < prevDistance - 2 || c.z > state.distance + 2) {
       if (c.z + 2 < state.distance) c.taken = true; // missed, retire
       continue;
     }
-    if (c.lane !== state.lane) continue;
+    if (coinLane(c, state.tick) !== state.lane) continue;
+    if (c.rider) {
+      c.taken = true;
+      state.stats.coins += 1;
+      state.score.collect += SCORE.COIN * RIDER_VALUE;
+      events.push({ type: 'coin', id: c.id, lane: state.lane, rider: true });
+      continue;
+    }
     const collected = c.high ? height >= COIN_HIGH_HEIGHT : height < COIN_HIGH_HEIGHT;
     if (collected) {
       c.taken = true;
@@ -405,7 +558,7 @@ function finalizeScore(state) {
 }
 
 export function totalScore(state) {
-  return state.score.distance + state.score.dodge + state.score.collect;
+  return state.score.distance + state.score.dodge + state.score.collect + (state.score.bonus || 0);
 }
 
 export function quitRun(state) {
@@ -429,8 +582,11 @@ export function serialize(state) {
     lane: state.lane,
     jumpTicksLeft: state.jumpTicksLeft,
     slideTicksLeft: state.slideTicksLeft,
-    obstacles: state.obstacles.map((o) => ({ id: o.id, z: o.z, lane: o.lane, kind: o.kind, passed: o.passed })),
-    coins: state.coins.map((c) => ({ id: c.id, z: c.z, lane: c.lane, high: c.high, taken: c.taken })),
+    obstacles: state.obstacles.map((o) => ({
+      id: o.id, z: o.z, lane: o.lane, kind: o.kind, passed: o.passed,
+      inspectorCleared: o.inspectorCleared, depth: o.depth,
+    })),
+    coins: state.coins.map((c) => ({ id: c.id, z: c.z, lane: c.lane, high: c.high, taken: c.taken, rider: c.rider })),
     nextSpawnZ: state.nextSpawnZ,
     nextId: state.nextId,
     rngState: state.rngState,
@@ -443,6 +599,12 @@ export function serialize(state) {
     crashedInto: state.crashedInto,
     config: state.config,
   };
+  if (state.board !== undefined) s.board = state.board;
+  if (state.inspectorGap !== undefined) s.inspectorGap = state.inspectorGap;
+  if (state.magnet !== undefined) s.magnet = state.magnet;
+  if (state.zoneGrace !== undefined) s.zoneGrace = state.zoneGrace;
+  if (state.bossDone !== undefined) s.bossDone = state.bossDone;
+  if (state.rideId) { s.rideId = state.rideId; s.rideLane = state.rideLane; }
   return JSON.stringify(s);
 }
 

@@ -4,7 +4,7 @@
 
 import { fnv1a } from './rng.js';
 import { N } from './lang.js';
-import { createInitialState, step, totalScore, legalActionMap, speedAt, TICKS_PER_SECOND } from './rules.js';
+import { createInitialState, step, totalScore, legalActionMap, speedAt, zoneAt, TICKS_PER_SECOND } from './rules.js';
 
 export const CONTENT_VERSION = 1;
 
@@ -70,6 +70,12 @@ const barrierAt = (z, lane) => [{ z, lane, kind: 'barrier' }];
 const signAt = (z, lane) => [{ z, lane, kind: 'sign' }];
 const blockAt = (z, lane) => [{ z, lane, kind: 'block' }];
 const coinLine = (z, lane, n = 4) => Array.from({ length: n }, (_, i) => ({ z: z + i * 10, lane, coin: true }));
+
+const trainAt = (z, lane, depth = 60) => [{ z, lane, kind: 'train', depth }];
+const roofCoins = (z, lane, n = 4) => Array.from({ length: n }, (_, i) => ({ z: z + i * 10, lane, coin: true, high: true }));
+// A full-width row of one hazard: the boss's jump or slide tell.
+const bossRow = (z, kind) => [-1, 0, 1].map((lane) => ({ z, lane, kind, boss: true }));
+const rider = (z, path) => ({ z, lane: path[0], coin: true, rider: { path, period: 24 } });
 
 export const LESSONS = [
   {
@@ -214,6 +220,41 @@ export const JOURNEY_STAGES = buildJourney();
 
 export const CHALLENGES = [
   {
+    id: 'ch-inspector-chase',
+    label: N('Inspector Chase'),
+    kind: 'challenge',
+    briefing: N('The inspector is gaining on you. Jump the barrier and slide under the sign to buy time.'),
+    seed: fnv1a('challenge:inspector-chase'),
+    theme: 'night',
+    config: {
+      goal: { type: 'distance', value: 430 },
+      speedScale: 0.8,
+      inspectorChase: true,
+      script: [...barrierAt(132, 0), ...signAt(260, 0), ...coinLine(310, 0, 5)],
+    },
+    par: { score: 180 },
+  },
+  {
+    id: 'ch-token-magnet',
+    label: N('Token Magnet'),
+    kind: 'challenge',
+    briefing: N('Reach 300 units to switch the magnet on. It pulls in tokens in your lane, even high ones, for a short stretch.'),
+    seed: fnv1a('challenge:token-magnet'),
+    theme: 'day',
+    config: {
+      goal: { type: 'distance', value: 900 },
+      speedScale: 0.8,
+      magnetAt: 300,
+      script: [
+        ...coinLine(150, 0, 3),
+        ...[420, 430, 440].map((z) => ({ z, lane: 0, coin: true, high: true })),
+        ...[700, 710, 720].map((z) => ({ z, lane: 0, coin: true, high: true })),
+        ...coinLine(820, 0, 3),
+      ],
+    },
+    par: { score: 200 },
+  },
+  {
     id: 'ch-grounded',
     label: N('Grounded'),
     kind: 'challenge',
@@ -298,11 +339,159 @@ export const CHALLENGES = [
     },
     par: { score: 800 },
   },
+  {
+    id: 'ch-one-save-board',
+    label: N('One-Save Board'),
+    kind: 'challenge',
+    briefing: N('Reach 420 units to earn a board charge. It breaks on impact and saves you once.'),
+    seed: fnv1a('challenge:one-save-board'),
+    theme: 'mono',
+    config: {
+      goal: { type: 'distance', value: 1000 },
+      speedScale: 0.8,
+      boardAt: 420,
+      script: [
+        ...blockAt(150, 0), ...coinLine(200, -1), ...coinLine(215, 1),
+        ...coinLine(360, 0),
+        ...blockAt(515, -1), ...blockAt(515, 1),
+        ...blockAt(645, -1), ...blockAt(645, 1),
+        ...signAt(775, -1), ...barrierAt(775, 1), ...coinLine(875, 0),
+      ],
+    },
+    par: { score: 220 },
+  },
+  {
+    id: 'ch-train-roof',
+    label: N('Train Roof'),
+    kind: 'challenge',
+    briefing: N('Jump onto the train in your lane and ride its roof. Jump off sideways or ride it out.'),
+    seed: fnv1a('challenge:train-roof'),
+    theme: 'dusk',
+    config: {
+      goal: { type: 'distance', value: 560 },
+      speedScale: 0.8,
+      script: [...trainAt(230, 0, 80), ...roofCoins(205, 0, 6), ...barrierAt(400, 0), ...coinLine(470, 0, 4)],
+    },
+    par: { score: 200 },
+  },
+  {
+    id: 'ch-hot-rails',
+    label: N('Hot Rails'),
+    kind: 'challenge',
+    briefing: N('The rails are live. Keep jumping, or ride a train, until the live stretch ends.'),
+    seed: fnv1a('challenge:hot-rails'),
+    theme: 'night',
+    config: {
+      goal: { type: 'distance', value: 760 },
+      speedScale: 0.8,
+      zones: [{ from: 90, to: 640, verb: 'jump' }],
+      script: [...trainAt(330, 1, 90), ...trainAt(480, -1, 70), ...roofCoins(300, 1, 6)],
+    },
+    par: { score: 180 },
+  },
+  {
+    id: 'ch-districts',
+    label: N('Under and Over'),
+    kind: 'challenge',
+    briefing: N('A low tunnel, then a raised walk. Keep sliding in the tunnel and keep jumping on the walk.'),
+    seed: fnv1a('challenge:districts'),
+    theme: 'dawn',
+    config: {
+      goal: { type: 'distance', value: 950 },
+      speedScale: 0.8,
+      zones: [{ from: 120, to: 400, verb: 'slide' }, { from: 560, to: 820, verb: 'jump', name: 'walk' }],
+      script: [...coinLine(160, 0, 8), ...roofCoins(600, 0, 6)],
+    },
+    par: { score: 220 },
+  },
+  {
+    id: 'ch-boss-gate',
+    label: N('Gatekeeper'),
+    kind: 'challenge',
+    briefing: N('A wide gate cycles jump and slide. Clear all six rows to earn a bonus.'),
+    seed: fnv1a('challenge:boss-gate'),
+    theme: 'mono',
+    config: {
+      goal: { type: 'distance', value: 1000 },
+      speedScale: 0.8,
+      boss: { endZ: 940, bonus: 150 },
+      script: [
+        ...bossRow(150, 'barrier'), ...bossRow(290, 'sign'), ...bossRow(430, 'barrier'),
+        ...bossRow(570, 'sign'), ...bossRow(710, 'barrier'), ...bossRow(850, 'sign'),
+      ],
+    },
+    par: { score: 420 },
+  },
+  {
+    id: 'ch-stranded-riders',
+    label: N('Stranded Riders'),
+    kind: 'challenge',
+    briefing: N('Riders weave between lanes. Enter their lane as you pass to pick them up for triple tokens.'),
+    seed: fnv1a('challenge:stranded-riders'),
+    theme: 'day',
+    config: {
+      goal: { type: 'distance', value: 760 },
+      speedScale: 0.8,
+      script: [
+        rider(150, [-1, 0, 1, 0]), rider(240, [1, 0, -1, 0]), rider(330, [0, 1, 0, -1]),
+        rider(420, [-1, 0, 1, 0]), rider(510, [1, 0, -1, 0]), rider(600, [0, -1, 0, 1]),
+      ],
+    },
+    par: { score: 300 },
+  },
+  {
+    id: 'ch-winter-express',
+    label: N('Winter Express'),
+    kind: 'challenge',
+    season: { from: '2026-12-01', to: '2027-01-05' },
+    briefing: N('A limited winter route: trains to ride, riders to meet and arcs to jump. It retires after the holidays.'),
+    seed: fnv1a('challenge:winter-express'),
+    theme: 'mono',
+    config: {
+      goal: { type: 'distance', value: 1300 },
+      speedScale: 0.85,
+      patternMix: { 'train-ride': 7, 'rider-weave': 6, 'coin-arc': 6, 'single-barrier': 5, 'single-sign': 4, 'coin-line': 4, gap: 2 },
+    },
+    par: { score: 420 },
+  },
 ];
 
 // ---------------------------------------------------------------------------
 // Daily — one shared seed per UTC day, immutable once derived
 // ---------------------------------------------------------------------------
+
+// Courier crew: couriers unlocked by lifetime distance, each with a longer
+// jump or slide (extra ticks of airtime or crouch). Applied to journey,
+// practice and challenge runs; the Daily and lessons stay identical for all.
+export const COURIERS = [
+  { id: 'rookie', label: N('Rookie'), perk: N('No perk'), at: 0 },
+  { id: 'glider', label: N('Glider'), perk: N('Longer jump'), at: 1500, jumpTicks: 20 },
+  { id: 'ducker', label: N('Ducker'), perk: N('Longer slide'), at: 4000, slideTicks: 24 },
+  { id: 'ace', label: N('Ace'), perk: N('Longer jump and slide'), at: 10000, jumpTicks: 20, slideTicks: 24 },
+];
+
+export function unlockedCouriers(totalDistance) {
+  return COURIERS.filter((c) => totalDistance >= c.at);
+}
+
+// The chosen courier's perk merged into the content's config, only for the
+// modes that allow it and only when the courier is unlocked.
+export function withCourier(content, courierId, totalDistance) {
+  if (!['journey', 'practice', 'challenge'].includes(content.kind)) return content;
+  const c = unlockedCouriers(totalDistance).find((x) => x.id === courierId);
+  if (!c || c.id === 'rookie') return content;
+  const config = { ...content.config, courier: c.id };
+  if (c.jumpTicks) config.jumpTicks = c.jumpTicks;
+  if (c.slideTicks) config.slideTicks = c.slideTicks;
+  return { ...content, config };
+}
+
+// A season route is offered only inside its UTC date window (YYYY-MM-DD).
+export function seasonOpen(item, date = new Date()) {
+  if (!item.season) return true;
+  const day = date.toISOString().slice(0, 10);
+  return day >= item.season.from && day <= item.season.to;
+}
 
 export function dailyInfo(date = new Date()) {
   const day = date.toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
@@ -356,10 +545,23 @@ export function referenceBotAction(state) {
   const legal = legalActionMap(state);
   const speed = speedAt(state.distance, state.config);
   const ahead = state.obstacles
-    .filter((o) => !o.passed && o.z >= state.distance - 3.5)
+    .filter((o) => !o.passed && o.z >= state.distance - 3.5 && o.id !== state.rideId)
     .sort((a, b) => a.z - b.z);
   const threat = ahead.find((o) => o.lane === state.lane);
+  // A zone demands its verb whenever nothing else needs doing.
+  const zone = zoneAt(state);
+  if (zone && !threat) {
+    if (zone.verb === 'slide' && state.slideTicksLeft === 0 && legal.slide.ok) return 'slide';
+    if (zone.verb === 'jump' && !state.rideId && state.jumpTicksLeft === 0 && legal.jump.ok) return 'jump';
+  }
   if (!threat) return 'wait';
+  if (threat.kind === 'train' && !state.rideId && state.jumpTicksLeft === 0 && state.slideTicksLeft === 0
+    && state.config.allowedActions.includes('jump')) {
+    // board it: be high when the front arrives
+    const eta = (threat.z - (threat.depth || 4) / 2 - 1 - state.distance) / speed;
+    if (eta <= 8.5) return 'jump';
+  }
+  if (threat.kind === 'train' && state.jumpTicksLeft > 0) return 'wait'; // already airborne to board
   const dist = threat.z - state.distance;
   const eta = dist / speed;
 
@@ -397,7 +599,7 @@ export function referenceBotAction(state) {
     if (grounded && canJump) return dist <= speed * 8 + 3 ? 'jump' : 'wait';
   } else if (threat.kind === 'sign') {
     if (grounded && canSlide) return dist <= speed * 12 + 3 ? 'slide' : 'wait';
-  } else if (threat.kind === 'block' && eta <= 24) {
+  } else if ((threat.kind === 'block' || threat.kind === 'train') && eta <= 24) {
     const move = bestLane();
     if (move) return move;
   }

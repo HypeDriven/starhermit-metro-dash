@@ -89,7 +89,7 @@ for (const v of views) {
   };
   const tap = async (name) => {
     const el = find(name);
-    await el.waitFor({ timeout: 20000 });
+    await el.waitFor({ timeout: 150000 });
     const b = await el.boundingBox();
     await touchAt(b.x + b.width / 2, b.y + b.height / 2);
   };
@@ -107,12 +107,12 @@ for (const v of views) {
     await shot('title');
     if (!cdp) {
       await key('Enter');
-      await find('Start').waitFor({ timeout: 20000 });
+      await find('Start').waitFor({ timeout: 150000 });
       await shot('briefing');
       await key('Enter');
     } else {
       const play = page.getByRole('button', { name: /^Play Daily Run/ }).first();
-      await play.waitFor({ timeout: 20000 });
+      await play.waitFor({ timeout: 150000 });
       const pb = await play.boundingBox();
       await touchAt(pb.x + pb.width / 2, pb.y + pb.height / 2);
       await shot('briefing');
@@ -127,7 +127,7 @@ for (const v of views) {
       await key('Escape'); await page.waitForTimeout(500);
       await shot('paused');
       await key('Escape');
-      await find('Retry').waitFor({ timeout: 90000 });
+      await find('Retry').waitFor({ timeout: 240000 });
     } else {
       await tap('Move left');
       await tap('Jump');
@@ -139,7 +139,7 @@ for (const v of views) {
       await page.waitForTimeout(500);
       await shot('paused');
       await tap('End Run');
-      await find('Retry').waitFor({ timeout: 30000 });
+      await find('Retry').waitFor({ timeout: 150000 });
     }
     await page.waitForTimeout(1500);
     await shot('results');

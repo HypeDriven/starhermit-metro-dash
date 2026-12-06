@@ -6,10 +6,8 @@
 // keyed by the level's quality tier, with the sparks and the city motes scaled
 // within the tier by the level's particle budget against the tier's anchor level
 // (quantum, molecular, terrestrial, galactic), at most 2×. The runtime owns the
-// rest of what the old Graphics panel did: Auto and the level choice, render
-// scale and the pixel-ratio cap, adaptive resolution, the frame-rate limit and
-// readout. The old panel's per-effect overrides are not offered (the runtime's
-// Options choose a level).
+// Options panel, including API 56's Auto and Custom modes. Custom applies
+// effect limits after this look is chosen from the frame's base level.
 import { levelSettings, type GraphicsLevel, type LevelSettings, type QualityTier } from "starhermit:engine";
 import type { AntialiasMode } from "starhermit:scene";
 

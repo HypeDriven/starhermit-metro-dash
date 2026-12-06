@@ -1,0 +1,24 @@
+# Standing still on the live rails ends the run; the HUD names the zone first.
+# viewport 390x844@3
+until 300 Metro Dash
+frames 30
+touch =Challenges
+until 120 Grounded
+frames 10
+swipe 50% 85% 50% 15% 4
+frames 30
+swipe 50% 85% 50% 15% 4
+frames 30
+swipe 50% 85% 50% 15% 4
+frames 30
+touch =Hot Rails
+until 120 Expected
+frames 10
+touch =Start
+until 120 GO
+frames 25
+until 600 Live rails: keep jumping
+save rails-hud
+until 600 Run Over
+expect live rail
+save rails-crash

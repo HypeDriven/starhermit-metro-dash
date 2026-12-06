@@ -16,7 +16,7 @@ jump, or slide — one tick at a time.
 | Genre | Three-lane endless runner with authored campaign content |
 | Players | 1 (asynchronous competition via a shared daily seed and the platform's high-score board) |
 | Session length | 1–5 minutes per run; a journey stage is ~40–90 s |
-| Platforms | StarHermit engine script game (engine 1.55.0, host API 1.55, `engine.minor=55`): played natively by the StarHermit client and in browsers by the engine's web runtime; desktop, phones (portrait and landscape), gamepads |
+| Platforms | StarHermit engine script game (engine 1.58.0, host API 1.58, `engine.minor=58`): played natively by the StarHermit client and in browsers by the engine's web runtime; desktop, phones (portrait and landscape), gamepads |
 | Rendering | `starhermit:scene` (three.js r185-parity scene graph; the old build used three.js r160) and `starhermit:ui` / `starhermit:draw` for every screen and the HUD |
 | Simulation | Deterministic 30 tps rules (`js/rules.js`), one rules step per runtime fixed step (`setFixedRate(30)`); no wall clock inside the rules |
 | Persistence | The engine save (`starhermit:storage saves`: device + the player's cloud slot), the game's options as engine settings, interrupted-run snapshots in device storage |
@@ -25,7 +25,7 @@ jump, or slide — one tick at a time.
 
 | Path | Responsibility |
 |---|---|
-| `starhermit.txt` | Manifest: name, owner, server (`score-script.js`), cover, `launch=index.html`, `engine.*` (entry `native/main.ts`, version 1.55.0, minor 32, capabilities platform/storage/clipboard), the five actions with keyboard and gamepad defaults. |
+| `starhermit.txt` | Manifest: name, owner, server (`score-script.js`), cover, `launch=index.html`, `engine.*` (entry `native/main.ts`, version 1.58.0, minor 58, capabilities platform/storage/clipboard), the five actions with keyboard and gamepad defaults. |
 | `index.html`, `starhermit-files.json` | The engine's web loader and package file index, written by `npm run package` (`starhermit package --web .`); never edited by hand. |
 | `native/main.ts` | Entry module: flow state machine (title → mode screens → briefing → countdown → run ⇄ pause → results), input (actions, swipes, tray), rules events → sound/sparks/announcements, progression, achievements, local board, leaderboard posting, Practice rewind, "Welcome back" resume, the attract run, lifecycle. |
 | `native/screens.ts` | Every screen, the top bar, HUD, tray, countdown, pause and "Welcome back" dialogs, toasts on `starhermit:ui`; the layouts. |
@@ -175,7 +175,8 @@ resolve as `wait`.
 5. **Obstacles.** For each un-passed obstacle, the swept interval `[z − 3, z + 3]` (half depths summed)
    is tested against `(prevDistance, distance]`. Fully behind → mark `passed`, `score.dodge += 10`,
    emit `dodge`. Overlapping and in the player's lane → barrier hits if `height < 2.0`, sign hits if
-   `slideTicksLeft <= 0`, block always hits. A hit sets `status='over'`, `reason='crash'`, records
+   `slideTicksLeft <= 0`, block always hits, a train hits unless the courier is riding it or high enough to
+   board it (a ride lifts `height` by `TRAIN_TOP`). A hit sets `status='over'`, `reason='crash'`, records
    `crashedInto`, finalises the score and returns.
 6. **Tokens.** Un-taken tokens within ±2 units of the swept range and in the player's lane are collected
    if the height test matches their `high` flag: `stats.coins += 1`, `score.collect += 25`, emit `coin`.
@@ -253,7 +254,7 @@ collected 7 tokens: distance `floor(243.74) = 243`, dodges `18 × 10 = 180`, tok
 | **Daily Run** | `btn-play` | One shared UTC-day seed, theme = `seed mod 5` | none (endless) | Yes — local board scoped to the day; signed-in runs also post to the platform's high-score board |
 | **Journey** | `btn-journey` | 40 authored stages, sequential unlock | distance | Local board |
 | **Learn** | `btn-learn` | 5 scripted lessons | perform the mechanic | Local board |
-| **Challenges** | `btn-challenge` | 6 constrained runs | distance or tokens | Local board |
+| **Challenges** | `btn-challenge` | 15 authored runs (one is a season route) | distance or tokens | Local board |
 | **Practice** | `btn-practice` | Relaxed / Standard / Intense, random seed | none | **No** — never boarded, rewind allowed |
 
 **Journey curve** (`buildJourney`, `content.js`): for stage `i` (1…40), `tier = floor((i−1)/5)`,
@@ -265,7 +266,42 @@ express speed (21), rush-hour density (26), mixed traffic (31). Stars on the jou
 
 **Challenges.** Grounded (no jump, 1 600 units), Stay Upright (no slide, 1 600), Center Lock (jump/slide only,
 kiosks suppressed, 1 200), Minimalist (30-move budget, 1 400), Express Service (`speedScale 1.5`, 2 000),
-Token Rush (25 tokens). Each records a best score.
+Token Rush (25 tokens), One-Save Board (reach 420 units to earn a charge that absorbs one hit), Inspector
+Chase, Token Magnet, Train Roof, Hot Rails, Under and Over, Gatekeeper, Stranded Riders and the seasonal Winter
+Express. Each records a best score. The Challenges list is built from `CHALLENGES` filtered by
+`seasonOpen(item, now)`.
+
+- **Inspector Chase** (`config.inspectorChase`). A guard closes one tenth of a unit per tick from a 14-unit gap;
+  a crash still ends the run, and clearing a barrier by jumping or a sign by sliding buys 8.5 units back (capped
+  at 15). The HUD shows the distance behind; reaching zero ends the run (`crashedInto.kind = 'inspector'`).
+- **Token Magnet** (`config.magnetAt`, `magnetSpan`, default 240). Once earned, tokens in the courier's lane
+  within 40 units ahead are collected, high ones too, until the span is covered (`charging` → `active` → `spent`).
+- **Train Roof** (obstacle kind `train`, 36 units deep unless scripted). A courier at least `TRAIN_TOP = 3.0`
+  high when the front arrives lands on the roof (`ride-on`, `rideId`) and rides: every jump is lifted by the
+  roof, roof tokens are collected, a lane change steps off (`ride-off`), and the ride ends when the train
+  passes. Reaching a train's front below that height crashes (`crashedInto.kind = 'train'`).
+- **Zones** (`config.zones: [{from, to, verb, name}]`). Inside a zone the courier must keep the verb up:
+  `jump` means airborne or riding a train (hot rails, raised walk), `slide` means sliding (low tunnel). More
+  than 4 consecutive ticks without it crashes with `rails`, `walk` or `tunnel`. Hot Rails is one long jump zone
+  with trains to rest on; Under and Over is a tunnel followed by a raised walk. The HUD names the active zone.
+- **Gatekeeper** (`config.boss {endZ, bonus}`, `boss` rows in the script). Six full-width rows alternate
+  jump (barriers) and slide (signs); passing `endZ` scores `score.bonus += 150` (`boss-clear`). The HUD shows rows
+  cleared.
+- **Stranded Riders** (token `rider {path, period}`). A rider's lane is `path[floor(tick / period) % length]`,
+  moving with the clock; entering that lane as it passes collects it for three tokens' score (`coin` with
+  `rider`). The renderer slides riders between lanes over the last 5 ticks of each period.
+- **Winter Express** (`season {from, to}`, `config.patternMix`). Offered from 2026-12-01 to 2027-01-05 (UTC) and
+  hidden afterwards; saved bests stay. Its generator uses its own weighted mix of the patterns `train-ride`
+  (a train with roof tokens), `rider-weave`, `coin-arc`, `single-barrier`, `single-sign`, `coin-line` and `gap`
+  instead of the distance-shaped table.
+
+**Courier crew** (`COURIERS`, `withCourier`). Lifetime distance unlocks couriers with a longer jump or slide:
+Rookie (0), Glider (1 500 — jump 20 ticks instead of 16), Ducker (4 000 — slide 24 ticks instead of 18), Ace
+(10 000 — both). Settings → Courier picks the one used and shows the next unlock; the choice is the save's
+`progression.courier` (default `rookie`, merged by keeping the local choice). The perk is written into the run's
+`config` (`jumpTicks`, `slideTicks`, `courier`) for Journey, Practice and Challenge runs only, so replays and
+interrupted-run snapshots carry it; the Daily and lessons are identical for everyone. `jumpHeight(left, total)`
+keeps the same peak for any duration.
 
 **Daily.** `dailyInfo(date)` derives id, seed, theme and label from the UTC date string; the config is fixed
 at `{goal:null, speedScale:1}`. Playing on three
@@ -553,9 +589,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 Cosmetic particle emitters use native GPU particles with automatic CPU fallback on devices or graphics tiers without GPU particle support.
 
-## Engine 1.55.0
+## Engine 1.58.0
 
-Browser play uses the StarHermit 1.55.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.58.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 

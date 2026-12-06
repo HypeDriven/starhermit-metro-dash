@@ -100,6 +100,7 @@ export const DEFAULT_PROGRESSION = {
   challengesCompleted: {}, // challengeId -> {score}
   totalDistance: 0,
   totalRuns: 0,
+  courier: 'rookie', // chosen courier (unlocked by distance)
   dailyDays: [], // UTC day strings played
   bestDaily: {}, // day -> score
 };
